@@ -204,6 +204,19 @@ function BB_DISPATCHER.dispatch(request)
       )
       return
     end
+
+    local is_gameplay_action = request.method ~= "start" and request.method ~= "save" and request.method ~= "add"
+    if is_gameplay_action and G and (G.OVERLAY_MENU ~= nil or (G.SETTINGS and G.SETTINGS.paused)) then
+      sendWarnMessage(
+        string.format("%s: blocked while paused or overlay menu is open", request.method),
+        "BB.STATE"
+      )
+      BB_DISPATCHER.send_error(
+        "Game is paused or an overlay menu is open",
+        BB_ERROR_NAMES.INVALID_STATE
+      )
+      return
+    end
   end
 
   -- TIER 4: Execute Endpoint

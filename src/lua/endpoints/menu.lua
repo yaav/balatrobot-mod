@@ -25,7 +25,8 @@ return {
   ---@param send_response fun(response: Response.Endpoint)
   execute = function(_, send_response)
     sendDebugMessage("Init menu()", "BB.ENDPOINTS")
-    if G.STATE ~= G.STATES.MENU then
+    local req_sock = BB_SERVER and BB_SERVER.client_socket
+    if G.STATE ~= nil and G.STATE ~= G.STATES.MENU and G.STATE ~= G.STATES.SPLASH then
       G.FUNCS.go_to_menu({})
     end
 
@@ -33,9 +34,13 @@ return {
     G.E_MANAGER:add_event(Event({
       no_delete = true,
       trigger = "condition",
-      blocking = true,
+      blocking = false,
+      blockable = false,
       func = function()
-        local done = G.STATE == G.STATES.MENU and G.MAIN_MENU_UI
+        if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
+          return true
+        end
+        local done = G.STATE == G.STATES.MENU and G.MAIN_MENU_UI ~= nil
 
         if done then
           sendDebugMessage("Return menu()", "BB.ENDPOINTS")

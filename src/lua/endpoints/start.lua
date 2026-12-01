@@ -113,6 +113,7 @@ return {
         if deck_data.name == deck_name then
           sendDebugMessage("Setting deck to: " .. deck_data.name .. " (from enum: " .. args.deck .. ")", "BB.ENDPOINTS")
           G.GAME.selected_back:change_to(deck_data)
+          G.GAME.viewed_back = G.GAME.viewed_back or Back(deck_data)
           G.GAME.viewed_back:change_to(deck_data)
           deck_found = true
           break
@@ -144,6 +145,7 @@ return {
         .. tostring(args.seed or "none"),
       "BB.ENDPOINTS"
     )
+    local req_sock = BB_SERVER and BB_SERVER.client_socket
     G.FUNCS.start_run(nil, run_params)
 
     -- Wait for run to start using Balatro's Event Manager
@@ -151,10 +153,15 @@ return {
       no_delete = true,
       trigger = "condition",
       blocking = false,
+      blockable = false,
       func = function()
+        if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
+          return true
+        end
         local done = (
           G.GAME.blind_on_deck ~= nil
           and G.blind_select_opts ~= nil
+          and G.blind_select_opts["small"] ~= nil
           and G.blind_select_opts["small"]:get_UIE_by_ID("tag_Small") ~= nil
         )
         if done then
