@@ -88,12 +88,18 @@ return {
 
         -- Case 1: Pack Skip Tag opened a booster pack
         if G.STATE == G.STATES.SMODS_BOOSTER_OPENED then
+          local play_empty = not (G.play and G.play.cards and #G.play.cards > 0)
+          local controller_unlocked = not (G.CONTROLLER and G.CONTROLLER.locked)
+          local no_stop_use = not (G.GAME and G.GAME.STOP_USE and G.GAME.STOP_USE > 0)
           local pack_ready = (
             G.pack_cards
             and not G.pack_cards.REMOVED
             and G.pack_cards.cards
             and G.pack_cards.cards[1]
             and G.STATE_COMPLETE
+            and play_empty
+            and controller_unlocked
+            and no_stop_use
           )
           if pack_ready then
             local booster_center = SMODS

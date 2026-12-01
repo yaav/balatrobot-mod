@@ -303,12 +303,18 @@ return {
           end
         elseif args.pack then
           local money_deducted = (G.GAME.dollars == initial_money - card.cost.buy)
+          local play_empty = not (G.play and G.play.cards and #G.play.cards > 0)
+          local controller_unlocked = not (G.CONTROLLER and G.CONTROLLER.locked)
+          local no_stop_use = not (G.GAME and G.GAME.STOP_USE and G.GAME.STOP_USE > 0)
           local pack_ready = (
             G.pack_cards
             and not G.pack_cards.REMOVED
             and G.pack_cards.cards[1]
             and G.STATE_COMPLETE
             and G.STATE == G.STATES.SMODS_BOOSTER_OPENED
+            and play_empty
+            and controller_unlocked
+            and no_stop_use
           )
           if money_deducted and pack_ready then
             -- Check if this pack type needs hand (Arcana/Spectral packs)

@@ -145,6 +145,17 @@ return {
       end
     end
 
+    local anim_busy = (G.play and G.play.cards and #G.play.cards > 0)
+      or (G.CONTROLLER and G.CONTROLLER.locked)
+      or (G.GAME and G.GAME.STOP_USE and G.GAME.STOP_USE > 0)
+    if anim_busy then
+      send_response({
+        message = "Card action is temporarily busy (animation in progress)",
+        name = BB_ERROR_NAMES.INVALID_STATE,
+      })
+      return
+    end
+
     -- Step 6: Card Selection Setup
     if requires_cards then
       -- Clear existing selection
