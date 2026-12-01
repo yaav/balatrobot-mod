@@ -1,5 +1,7 @@
 -- src/lua/endpoints/skip.lua
 
+local BB_HELPERS = assert(SMODS.load_file("src/lua/utils/helpers.lua"))()
+
 -- ==========================================================================
 -- Skip Endpoint Params
 -- ==========================================================================
@@ -73,63 +75,14 @@ return {
         end
 
         -- Wait for any triggered immediate/new_blind_choice tag (Top-up, Boss, Pack, etc.) to release its lock
-        local triggered_tag_locked = false
-        if G.GAME and G.GAME.tags and G.CONTROLLER and G.CONTROLLER.locks then
-          for _, tag in ipairs(G.GAME.tags) do
-            if tag and tag.triggered and tag.ID and G.CONTROLLER.locks[tag.ID] then
-              triggered_tag_locked = true
-              break
-            end
-          end
-        end
-        if triggered_tag_locked then
+        if BB_HELPERS.has_triggered_tag_lock() then
           return false
         end
 
         -- Case 1: Pack Skip Tag opened a booster pack
         if G.STATE == G.STATES.SMODS_BOOSTER_OPENED then
-          local play_empty = not (G.play and G.play.cards and #G.play.cards > 0)
-          local controller_unlocked = not (G.CONTROLLER and G.CONTROLLER.locked)
-          local no_stop_use = not (G.GAME and G.GAME.STOP_USE and G.GAME.STOP_USE > 0)
-          local pack_ready = (
-            G.pack_cards
-            and not G.pack_cards.REMOVED
-            and G.pack_cards.cards
-            and G.pack_cards.cards[1]
-            and G.STATE_COMPLETE
-            and play_empty
-            and controller_unlocked
-            and no_stop_use
-          )
-          if pack_ready then
-            local booster_center = SMODS
-              and SMODS.OPENED_BOOSTER
-              and SMODS.OPENED_BOOSTER.config
-              and SMODS.OPENED_BOOSTER.config.center
-            local needs_hand
-            if booster_center ~= nil then
-              needs_hand = booster_center.draw_hand == true
-            else
-              local first_card = G.pack_cards.cards[1]
-              local pack_key = first_card.ability and first_card.ability.set
-              local first_key = first_card.config and first_card.config.center and first_card.config.center.key
-              needs_hand = pack_key == "Tarot" or (pack_key == "Spectral" and first_key ~= "c_black_hole")
-            end
-
-            local ready = true
-            if needs_hand then
-              local hand_limit = G.hand and G.hand.config and G.hand.config.card_limit or 8
-              local deck_empty = G.deck and G.deck.config and G.deck.config.card_count == 0
-              local hand_ready = G.hand
-                and not G.hand.REMOVED
-                and G.hand.cards
-                and (#G.hand.cards >= hand_limit or deck_empty)
-                and G.hand.T
-                and G.hand.T.x
-              local cards_positioned = hand_ready and G.hand.cards[1] and G.hand.cards[1].T and G.hand.cards[1].T.x
-              ready = hand_ready and cards_positioned
-            end
-
+          if BB_HELPERS.is_opened_pack_ready() then
+            local ready = not BB_HELPERS.pack_needs_hand() or BB_HELPERS.is_pack_hand_ready(false)
             if ready then
               sendDebugMessage("Return skip() after pack tag opened", "BB.ENDPOINTS")
               send_response(BB_GAMESTATE.get_gamestate())
@@ -153,6 +106,7 @@ return {
           and blinds[current_blind_key].status == "SKIPPED"
           and not boss_locked
           and not G.from_boss_tag
+          and not BB_HELPERS.is_anim_busy()
         )
         if done then
           sendDebugMessage("Return skip()", "BB.ENDPOINTS")

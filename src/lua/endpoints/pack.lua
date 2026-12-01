@@ -2,6 +2,7 @@
 
 ---@type BB_LOGGER
 local BB_LOGGER = assert(SMODS.load_file("src/lua/utils/logger.lua"))()
+local BB_HELPERS = assert(SMODS.load_file("src/lua/utils/helpers.lua"))()
 
 -- ==========================================================================
 -- Pack Select Endpoint Params
@@ -131,12 +132,46 @@ return {
       )
     local use_in_progress = (G.CONTROLLER and G.CONTROLLER.locks and G.CONTROLLER.locks.use)
       or G.TAROT_INTERRUPT ~= nil
+      or BB_HELPERS.is_anim_busy()
     if pack_closing or use_in_progress then
       send_response({
         message = "Pack is busy or closing",
         name = BB_ERROR_NAMES.INVALID_STATE,
       })
       return
+    end
+
+    local saw_pack_closed = false
+    local function is_pack_exit_settled()
+      if not G.pack_cards or G.pack_cards.REMOVED then
+        saw_pack_closed = true
+      end
+      if BB_HELPERS.has_triggered_tag_lock() then
+        return false
+      end
+      local locks = G.CONTROLLER and G.CONTROLLER.locks
+      if locks and (locks.use or locks.boss_reroll) then
+        return false
+      end
+      if G.TAROT_INTERRUPT ~= nil or G.from_boss_tag then
+        return false
+      end
+      if saw_pack_closed and G.STATE == G.STATES.SMODS_BOOSTER_OPENED then
+        if BB_HELPERS.is_opened_pack_ready() then
+          return not BB_HELPERS.pack_needs_hand() or BB_HELPERS.is_pack_hand_ready(false)
+        end
+        return false
+      end
+      if not saw_pack_closed or G.STATE_COMPLETE ~= true or BB_HELPERS.is_anim_busy() then
+        return false
+      end
+      if G.STATE == G.STATES.SHOP then
+        return true
+      end
+      if G.STATE == G.STATES.BLIND_SELECT then
+        return G.GAME.blind_on_deck ~= nil and G.blind_select_opts ~= nil
+      end
+      return false
     end
 
     -- Helper function to perform card selection and handle response
@@ -158,9 +193,10 @@ return {
       -- Check if card is a Joker and validate that we have room (Negative provides +1 slot)
       if card.ability and card.ability.set == "Joker" then
         local is_negative = card.edition and card.edition.negative
+        local extra_slots = is_negative and 1 or 0
         local joker_count = G.jokers and G.jokers.config and G.jokers.config.card_count or 0
         local joker_limit = G.jokers and G.jokers.config and G.jokers.config.card_limit or 0
-        if not is_negative and joker_count >= joker_limit then
+        if joker_count >= joker_limit + extra_slots then
           send_response({
             message = "Cannot select joker, joker slots are full. Current: "
               .. joker_count
@@ -238,6 +274,25 @@ return {
         end
       end
 
+      if card.ability and card.ability.consumeable then
+        local ankh_no_space = (card_key == "c_ankh" or card.ability.name == "Ankh")
+          and G.jokers
+          and G.jokers.config
+          and (#G.jokers.cards >= G.jokers.config.card_limit)
+        if ankh_no_space or (card.can_use_consumeable and not card:can_use_consumeable(true, true)) then
+          if args.targets and #args.targets > 0 and G.hand and G.hand.highlighted then
+            for i = #G.hand.highlighted, 1, -1 do
+              G.hand:remove_from_highlighted(G.hand.highlighted[i], true)
+            end
+          end
+          send_response({
+            message = "Consumable '" .. (card.ability.name or card_key or "Unknown") .. "' cannot be used right now",
+            name = BB_ERROR_NAMES.NOT_ALLOWED,
+          })
+          return true
+        end
+      end
+
       -- Log what we're selecting
       local card_name = card.ability and card.ability.name or "Unknown"
       local card_set = card.ability and card.ability.set or card.set or "card"
@@ -272,23 +327,19 @@ return {
           end
           -- Check if more selections remain (mega packs decrement pack_choices)
           if pack_choices_before == 2 and G.GAME.pack_choices and G.GAME.pack_choices == 1 then
-            -- Pack stays open - wait for stabilization
-            local pack_stable = G.pack_cards
-              and not G.pack_cards.REMOVED
-              and G.STATE_COMPLETE
-              and G.STATE == G.STATES.SMODS_BOOSTER_OPENED
+            local locks = G.CONTROLLER and G.CONTROLLER.locks
+            local use_locked = locks and locks.use
+            local pack_stable = BB_HELPERS.is_opened_pack_ready()
+              and not use_locked
+              and G.TAROT_INTERRUPT == nil
 
             if pack_stable then
               sendDebugMessage("Return pack() after selection (more choices remain)", "BB.ENDPOINTS")
               send_response(BB_GAMESTATE.get_gamestate())
               return true
             end
-          else
-            -- Pack closes - wait for return to shop or blind select
-            local pack_closed = not G.pack_cards or G.pack_cards.REMOVED
-            local back_from_pack = G.STATE == G.STATES.SHOP or G.STATE == G.STATES.BLIND_SELECT
-
-            if pack_closed and back_from_pack then
+          elseif pack_choices_before ~= 2 or not G.pack_cards or G.pack_cards.REMOVED then
+            if is_pack_exit_settled() then
               sendDebugMessage("Return pack() after selection", "BB.ENDPOINTS")
               send_response(BB_GAMESTATE.get_gamestate())
               return true
@@ -307,7 +358,7 @@ return {
       sendDebugMessage(string.format("Pack: skipping (%d cards remaining)", pack_count), "BB.ENDPOINTS")
       G.FUNCS.skip_booster({})
 
-      -- Wait for pack to close and return to shop or blind select
+      -- Wait for pack to close and return to shop, blind select, or chained pack
       G.E_MANAGER:add_event(Event({
         trigger = "condition",
         blocking = false,
@@ -315,10 +366,7 @@ return {
           if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
             return true
           end
-          local pack_closed = not G.pack_cards or G.pack_cards.REMOVED
-          local back_from_pack = G.STATE == G.STATES.SHOP or G.STATE == G.STATES.BLIND_SELECT
-
-          if pack_closed and back_from_pack then
+          if is_pack_exit_settled() then
             sendDebugMessage("Return pack() after skip", "BB.ENDPOINTS")
             send_response(BB_GAMESTATE.get_gamestate())
             return true
@@ -331,21 +379,7 @@ return {
     end
 
     -- Wait for hand cards to load for Arcana and Spectral packs
-    local booster_center = SMODS
-      and SMODS.OPENED_BOOSTER
-      and SMODS.OPENED_BOOSTER.config
-      and SMODS.OPENED_BOOSTER.config.center
-    local needs_hand
-    if booster_center ~= nil then
-      needs_hand = booster_center.draw_hand == true
-    else
-      local first_card = G.pack_cards and G.pack_cards.cards and G.pack_cards.cards[1]
-      local pack_key = first_card and first_card.ability and first_card.ability.set
-      local first_key = first_card and first_card.config and first_card.config.center and first_card.config.center.key
-      needs_hand = pack_key == "Tarot" or (pack_key == "Spectral" and first_key ~= "c_black_hole")
-    end
-
-    if needs_hand then
+    if BB_HELPERS.pack_needs_hand() then
       -- Wait for hand cards to be fully loaded and positioned
       local selection_executed = false -- Flag to ensure we only execute once
 
@@ -357,6 +391,10 @@ return {
             return true
           end
           if not G.pack_cards or G.pack_cards.REMOVED or G.STATE ~= G.STATES.SMODS_BOOSTER_OPENED then
+            send_response({
+              message = "Pack closed before selection could complete",
+              name = BB_ERROR_NAMES.INVALID_STATE,
+            })
             return true
           end
           -- Wait for state transition to complete (ensures hand is fully dealt)
@@ -364,38 +402,7 @@ return {
             return false
           end
 
-          -- Calculate expected hand size for initial load
-          -- After cards are destroyed (mega packs), hand may have fewer cards
-          local hand_limit = G.hand.config and G.hand.config.card_limit or 8
-          local deck_size = G.deck and G.deck.config and G.deck.config.card_count or 52
-          local expected_hand_size = math.min(deck_size, hand_limit)
-
-          -- Calculate minimum required cards based on target indices
-          local min_required = 1
-          if args.targets and #args.targets > 0 then
-            for _, target_idx in ipairs(args.targets) do
-              local required = target_idx + 1 -- 0-based to 1-based
-              if required > min_required then
-                min_required = required
-              end
-            end
-          end
-
-          -- Wait for hand to be ready:
-          -- - At least expected_hand_size cards (initial load), OR
-          -- - At least min_required cards (for mega packs after cards destroyed)
-          local hand_ready = G.hand
-            and not G.hand.REMOVED
-            and G.hand.cards
-            and (#G.hand.cards >= expected_hand_size or #G.hand.cards >= min_required)
-            and G.hand.T -- Table area exists
-            and G.hand.T.x -- Positioned
-
-          -- Also check that cards are actually positioned in the hand
-          local cards_positioned = hand_ready and G.hand.cards[1] and G.hand.cards[1].T and G.hand.cards[1].T.x
-
-          -- Early return to ensure hand is ready before target index validation
-          if not hand_ready or not cards_positioned then
+          if BB_HELPERS.is_anim_busy() or not BB_HELPERS.is_pack_hand_ready(true) then
             return false
           end
 
@@ -408,24 +415,12 @@ return {
                   message = "Target card index out of range. Index: " .. target_idx .. ", Hand size: " .. #G.hand.cards,
                   name = BB_ERROR_NAMES.BAD_REQUEST,
                 })
-                return
+                return true
               end
             end
           end
 
-          -- Validate that all target card indices exist in hand
-          local all_targets_exist = true
-          if args.targets and #args.targets > 0 then
-            for _, target_idx in ipairs(args.targets) do
-              local hand_pos = target_idx + 1 -- Convert 0-based to 1-based
-              if not G.hand.cards[hand_pos] then
-                all_targets_exist = false
-                break
-              end
-            end
-          end
-
-          if all_targets_exist and not selection_executed then
+          if not selection_executed then
             selection_executed = true -- Mark as executed to prevent re-running
             return select_card()
           end

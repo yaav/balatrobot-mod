@@ -27,14 +27,6 @@ return {
     sendDebugMessage("Init cash_out()", "BB.ENDPOINTS")
     local req_sock = BB_SERVER and BB_SERVER.client_socket
 
-    if G and (G.OVERLAY_MENU ~= nil or (G.SETTINGS and G.SETTINGS.paused)) then
-      send_response({
-        message = "Game is paused or an overlay menu is open",
-        name = BB_ERROR_NAMES.INVALID_STATE,
-      })
-      return
-    end
-
     local has_cash_out_button = false
     if G and G.I and G.I.UIBOX then
       for _, b in ipairs(G.I.UIBOX) do

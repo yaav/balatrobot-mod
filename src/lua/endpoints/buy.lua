@@ -1,5 +1,7 @@
 -- src/lua/endpoints/buy.lua
 
+local BB_HELPERS = assert(SMODS.load_file("src/lua/utils/helpers.lua"))()
+
 -- ==========================================================================
 -- Buy Endpoint Params
 -- ==========================================================================
@@ -8,6 +10,7 @@
 ---@field card integer? 0-based index of card to buy
 ---@field voucher integer? 0-based index of voucher to buy
 ---@field pack integer? 0-based index of pack to buy
+---@field use boolean? Buy and immediately use a consumable card from the shop
 
 -- ==========================================================================
 -- Buy Endpoint
@@ -142,7 +145,11 @@ return {
         })
         return
       end
-      if not shop_card or (shop_card.can_use_consumeable and not shop_card:can_use_consumeable()) then
+      local ankh_no_space = (card.key == "c_ankh" or (shop_card and shop_card.ability and shop_card.ability.name == "Ankh"))
+        and G.jokers
+        and G.jokers.config
+        and (#G.jokers.cards >= G.jokers.config.card_limit)
+      if not shop_card or ankh_no_space or (shop_card.can_use_consumeable and not shop_card:can_use_consumeable()) then
         send_response({
           message = "Consumable cannot be used right now",
           name = BB_ERROR_NAMES.NOT_ALLOWED,
@@ -165,7 +172,8 @@ return {
     if card.set == "JOKER" then
       local is_negative = (shop_card and shop_card.edition and shop_card.edition.negative)
         or (card.modifier and card.modifier.edition == "NEGATIVE")
-      if not is_negative and gamestate.jokers.count >= gamestate.jokers.limit then
+      local extra_slots = is_negative and 1 or 0
+      if gamestate.jokers.count >= gamestate.jokers.limit + extra_slots then
         send_response({
           message = "Cannot purchase joker card, joker slots are full. Current: "
             .. gamestate.jokers.count
@@ -196,7 +204,7 @@ return {
     local initial_money = gamestate.money
     local buy_use_card_id = buy_and_use and shop_card and shop_card.sort_id or nil
 
-    if args.card then
+    if args.card and not buy_and_use then
       initial_shop_count = gamestate.shop.count
       initial_dest_count = gamestate.jokers.count
         + gamestate.consumables.count
@@ -303,47 +311,9 @@ return {
           end
         elseif args.pack then
           local money_deducted = (G.GAME.dollars == initial_money - card.cost.buy)
-          local play_empty = not (G.play and G.play.cards and #G.play.cards > 0)
-          local controller_unlocked = not (G.CONTROLLER and G.CONTROLLER.locked)
-          local no_stop_use = not (G.GAME and G.GAME.STOP_USE and G.GAME.STOP_USE > 0)
-          local pack_ready = (
-            G.pack_cards
-            and not G.pack_cards.REMOVED
-            and G.pack_cards.cards[1]
-            and G.STATE_COMPLETE
-            and G.STATE == G.STATES.SMODS_BOOSTER_OPENED
-            and play_empty
-            and controller_unlocked
-            and no_stop_use
-          )
-          if money_deducted and pack_ready then
-            -- Check if this pack type needs hand (Arcana/Spectral packs)
-            local booster_center = SMODS
-              and SMODS.OPENED_BOOSTER
-              and SMODS.OPENED_BOOSTER.config
-              and SMODS.OPENED_BOOSTER.config.center
-            local needs_hand
-            if booster_center ~= nil then
-              needs_hand = booster_center.draw_hand == true
-            else
-              local first_card = G.pack_cards.cards[1]
-              local pack_key = first_card.ability and first_card.ability.set
-              local first_key = first_card.config and first_card.config.center and first_card.config.center.key
-              needs_hand = pack_key == "Tarot" or (pack_key == "Spectral" and first_key ~= "c_black_hole")
-            end
-
-            if needs_hand then
-              -- Wait for hand to be fully loaded and positioned
-              local hand_limit = G.hand and G.hand.config and G.hand.config.card_limit or 8
-              local deck_empty = G.deck and G.deck.config and G.deck.config.card_count == 0
-              local hand_ready = G.hand
-                and not G.hand.REMOVED
-                and G.hand.cards
-                and (#G.hand.cards >= hand_limit or deck_empty)
-                and G.hand.T
-                and G.hand.T.x
-              local cards_positioned = hand_ready and G.hand.cards[1] and G.hand.cards[1].T and G.hand.cards[1].T.x
-              done = hand_ready and cards_positioned
+          if money_deducted and BB_HELPERS.is_opened_pack_ready() then
+            if BB_HELPERS.pack_needs_hand() then
+              done = BB_HELPERS.is_pack_hand_ready(false)
             else
               done = true
             end

@@ -1,5 +1,7 @@
 -- src/lua/endpoints/sell.lua
 
+local BB_HELPERS = assert(SMODS.load_file("src/lua/utils/helpers.lua"))()
+
 -- ==========================================================================
 -- Sell Endpoint Params
 -- ==========================================================================
@@ -94,10 +96,7 @@ return {
       return
     end
 
-    local anim_busy = (G.play and G.play.cards and #G.play.cards > 0)
-      or (G.CONTROLLER and G.CONTROLLER.locked)
-      or (G.GAME and G.GAME.STOP_USE and G.GAME.STOP_USE > 0)
-    if anim_busy then
+    if BB_HELPERS.is_anim_busy() then
       send_response({
         message = "Card action is temporarily busy (animation in progress)",
         name = BB_ERROR_NAMES.INVALID_STATE,
