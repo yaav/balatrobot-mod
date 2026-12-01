@@ -28,6 +28,16 @@ return {
     sendDebugMessage("Return health()", "BB.ENDPOINTS")
     send_response({
       status = "ok",
+      capabilities = {
+        "buy_and_use",
+        "reroll_boss",
+        "pack_skip_tags",
+        "negative_full_slots",
+        "pack_sell_use",
+        "blind_select_rearrange",
+        "aura_use",
+        "extended_gamestate",
+      },
     })
   end,
 }

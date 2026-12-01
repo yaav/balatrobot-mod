@@ -36,6 +36,11 @@ return {
       required = false,
       description = "0-based index of pack to buy",
     },
+    use = {
+      type = "boolean",
+      required = false,
+      description = "Buy and immediately use a consumable card from the shop",
+    },
   },
 
   requires_state = { G.STATES.SHOP },
@@ -82,6 +87,15 @@ return {
       return
     end
 
+    local buy_and_use = args.use == true
+    if buy_and_use and not args.card then
+      send_response({
+        message = "Invalid arguments. 'use' can only be specified with 'card'",
+        name = BB_ERROR_NAMES.BAD_REQUEST,
+      })
+      return
+    end
+
     -- Validate that the area has cards
     if #area.cards == 0 then
       local msg
@@ -118,6 +132,24 @@ return {
 
     -- Get the card
     local card = area.cards[pos]
+    local shop_card = args.card and G.shop_jokers and G.shop_jokers.cards and G.shop_jokers.cards[pos] or nil
+
+    if buy_and_use then
+      if card.set ~= "PLANET" and card.set ~= "SPECTRAL" and card.set ~= "TAROT" then
+        send_response({
+          message = "Only consumable cards (Tarot, Planet, Spectral) can be bought and used",
+          name = BB_ERROR_NAMES.BAD_REQUEST,
+        })
+        return
+      end
+      if not shop_card or (shop_card.can_use_consumeable and not shop_card:can_use_consumeable()) then
+        send_response({
+          message = "Consumable cannot be used right now",
+          name = BB_ERROR_NAMES.NOT_ALLOWED,
+        })
+        return
+      end
+    end
 
     -- Check if the card can be afforded (accounting for Credit Card joker via bankrupt_at)
     local available_money = G.GAME.dollars - G.GAME.bankrupt_at
@@ -129,9 +161,11 @@ return {
       return
     end
 
-    -- Ensure there is space in joker area
+    -- Ensure there is space in joker area (Negative jokers provide +1 slot)
     if card.set == "JOKER" then
-      if gamestate.jokers.count >= gamestate.jokers.limit then
+      local is_negative = (shop_card and shop_card.edition and shop_card.edition.negative)
+        or (card.modifier and card.modifier.edition == "NEGATIVE")
+      if not is_negative and gamestate.jokers.count >= gamestate.jokers.limit then
         send_response({
           message = "Cannot purchase joker card, joker slots are full. Current: "
             .. gamestate.jokers.count
@@ -143,8 +177,8 @@ return {
       end
     end
 
-    -- Ensure there is space in consumable area
-    if card.set == "PLANET" or card.set == "SPECTRAL" or card.set == "TAROT" then
+    -- Ensure there is space in consumable area (unless buying and immediately using)
+    if not buy_and_use and (card.set == "PLANET" or card.set == "SPECTRAL" or card.set == "TAROT") then
       if gamestate.consumables.count >= gamestate.consumables.limit then
         send_response({
           message = "Cannot purchase consumable card, consumable slots are full. Current: "
@@ -160,6 +194,7 @@ return {
     local initial_shop_count = 0
     local initial_dest_count = 0
     local initial_money = gamestate.money
+    local buy_use_card_id = buy_and_use and shop_card and shop_card.sort_id or nil
 
     if args.card then
       initial_shop_count = gamestate.shop.count
@@ -176,7 +211,14 @@ return {
 
     -- Get the buy button from the card
     local btn
-    if args.card then
+    if buy_and_use then
+      btn = {
+        config = {
+          ref_table = shop_card,
+          id = "buy_and_use",
+        },
+      }
+    elseif args.card then
       btn = G.shop_jokers.cards[pos].children.buy_button.definition
     elseif args.voucher then
       btn = G.shop_vouchers.cards[pos].children.buy_button.definition
@@ -194,7 +236,10 @@ return {
     -- Log what we're buying
     local item_name = card.name or (card.ability and card.ability.name) or card.label or "Unknown"
     local item_type = args.voucher and "Voucher" or args.pack and "Booster" or card.set or "item"
-    sendDebugMessage(string.format("Buying %s '%s' for $%d", item_type, item_name, card.cost.buy), "BB.ENDPOINTS")
+    sendDebugMessage(
+      string.format("Buying%s %s '%s' for $%d", buy_and_use and " & using" or "", item_type, item_name, card.cost.buy),
+      "BB.ENDPOINTS"
+    )
 
     -- Use appropriate function: use_card for vouchers, buy_from_shop for others
     if args.voucher or args.pack then
@@ -203,14 +248,34 @@ return {
       G.FUNCS.buy_from_shop(btn)
     end
 
+    local req_sock = BB_SERVER and BB_SERVER.client_socket
+
     -- Wait for buy completion with comprehensive verification
     G.E_MANAGER:add_event(Event({
       trigger = "condition",
       blocking = false,
       func = function()
+        if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
+          return true
+        end
         local done = false
 
-        if args.card then
+        if args.card and buy_and_use then
+          local removed_from_shop = true
+          if G.shop_jokers and G.shop_jokers.cards then
+            for _, c in ipairs(G.shop_jokers.cards) do
+              if c.sort_id == buy_use_card_id then
+                removed_from_shop = false
+                break
+              end
+            end
+          end
+          local controller_unlocked = not (G.CONTROLLER and G.CONTROLLER.locks and G.CONTROLLER.locks.use)
+          local no_stop_use = not (G.GAME and G.GAME.STOP_USE and G.GAME.STOP_USE > 0)
+          if removed_from_shop and controller_unlocked and no_stop_use and G.STATE == G.STATES.SHOP and G.STATE_COMPLETE == true then
+            done = true
+          end
+        elseif args.card then
           local shop_count = (G.shop_jokers and G.shop_jokers.config and G.shop_jokers.config.card_count or 0)
           local dest_count = (G.jokers and G.jokers.config and G.jokers.config.card_count or 0)
             + (G.consumeables and G.consumeables.config and G.consumeables.config.card_count or 0)
@@ -247,16 +312,28 @@ return {
           )
           if money_deducted and pack_ready then
             -- Check if this pack type needs hand (Arcana/Spectral packs)
-            local pack_key = G.pack_cards.cards[1].ability and G.pack_cards.cards[1].ability.set
-            local needs_hand = pack_key == "Tarot" or pack_key == "Spectral"
+            local booster_center = SMODS
+              and SMODS.OPENED_BOOSTER
+              and SMODS.OPENED_BOOSTER.config
+              and SMODS.OPENED_BOOSTER.config.center
+            local needs_hand
+            if booster_center ~= nil then
+              needs_hand = booster_center.draw_hand == true
+            else
+              local first_card = G.pack_cards.cards[1]
+              local pack_key = first_card.ability and first_card.ability.set
+              local first_key = first_card.config and first_card.config.center and first_card.config.center.key
+              needs_hand = pack_key == "Tarot" or (pack_key == "Spectral" and first_key ~= "c_black_hole")
+            end
 
             if needs_hand then
               -- Wait for hand to be fully loaded and positioned
               local hand_limit = G.hand and G.hand.config and G.hand.config.card_limit or 8
+              local deck_empty = G.deck and G.deck.config and G.deck.config.card_count == 0
               local hand_ready = G.hand
                 and not G.hand.REMOVED
                 and G.hand.cards
-                and #G.hand.cards == hand_limit
+                and (#G.hand.cards >= hand_limit or deck_empty)
                 and G.hand.T
                 and G.hand.T.x
               local cards_positioned = hand_ready and G.hand.cards[1] and G.hand.cards[1].T and G.hand.cards[1].T.x

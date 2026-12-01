@@ -41,12 +41,13 @@ return {
     },
   },
 
-  requires_state = { G.STATES.SELECTING_HAND, G.STATES.SHOP, G.STATES.SMODS_BOOSTER_OPENED },
+  requires_state = { G.STATES.SELECTING_HAND, G.STATES.SHOP, G.STATES.SMODS_BOOSTER_OPENED, G.STATES.BLIND_SELECT },
 
   ---@param args Request.Endpoint.Rearrange.Params
   ---@param send_response fun(response: Response.Endpoint)
   execute = function(args, send_response)
     sendDebugMessage("Init rearrange()", "BB.ENDPOINTS")
+    local req_sock = BB_SERVER and BB_SERVER.client_socket
     -- Validate exactly one parameter is provided
     local param_count = (args.hand and 1 or 0) + (args.jokers and 1 or 0) + (args.consumables and 1 or 0)
     if param_count == 0 then
@@ -207,6 +208,9 @@ return {
       trigger = "condition",
       blocking = false,
       func = function()
+        if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
+          return true
+        end
         -- Check that we're still in a valid state and arrays exist
         local done = false
         if args.hand then
@@ -216,12 +220,14 @@ return {
             G.STATE == G.STATES.SHOP
             or G.STATE == G.STATES.SELECTING_HAND
             or G.STATE == G.STATES.SMODS_BOOSTER_OPENED
+            or G.STATE == G.STATES.BLIND_SELECT
           ) and G.jokers ~= nil
         else -- consumables
           done = (
             G.STATE == G.STATES.SHOP
             or G.STATE == G.STATES.SELECTING_HAND
             or G.STATE == G.STATES.SMODS_BOOSTER_OPENED
+            or G.STATE == G.STATES.BLIND_SELECT
           ) and G.consumeables ~= nil
         end
 

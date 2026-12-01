@@ -716,8 +716,9 @@ end
 -- ==========================================================================
 
 ---Extracts the simplified game state according to the new specification
+---@param opts table? optional flags (`{ extended = boolean }`)
 ---@return GameState gamestate The complete simplified game state
-function gamestate.get_gamestate()
+function gamestate.get_gamestate(opts)
   if not G then
     return {
       state = "UNKNOWN",
@@ -777,6 +778,53 @@ function gamestate.get_gamestate()
 
     -- Blinds info
     state_data.blinds = gamestate.get_blinds_info()
+
+    -- Extended run counters & tags for full simulator parity (opt-in via gamestate({extended=true}))
+    if opts and opts.extended == true then
+      state_data.hands_played = G.GAME.hands_played or 0
+      state_data.unused_discards = G.GAME.unused_discards or 0
+      state_data.skips = G.GAME.skips or 0
+      state_data.inflation = G.GAME.inflation or 0
+      state_data.boss_rerolled = (G.GAME.round_resets and G.GAME.round_resets.boss_rerolled) == true
+      if G.GAME.round_resets and G.GAME.round_resets.hands then
+        state_data.base_hands = G.GAME.round_resets.hands
+      end
+      if G.GAME.round_resets and G.GAME.round_resets.discards then
+        state_data.base_discards = G.GAME.round_resets.discards
+      end
+      if type(G.GAME.last_tarot_planet) == "string" and G.GAME.last_tarot_planet ~= "" then
+        state_data.last_tarot_planet = G.GAME.last_tarot_planet
+      end
+      local usage_total = G.GAME.consumeable_usage_total
+      if type(usage_total) == "table" then
+        state_data.consumable_usage = {
+          tarot = usage_total.tarot or 0,
+          planet = usage_total.planet or 0,
+          spectral = usage_total.spectral or 0,
+        }
+      else
+        state_data.consumable_usage = { tarot = 0, planet = 0, spectral = 0 }
+      end
+      if type(G.GAME.tags) == "table" then
+        local tags = {}
+        for _, tag in ipairs(G.GAME.tags) do
+          if tag and not tag.triggered and tag.key then
+            local tag_entry = {
+              key = tag.key,
+              name = tag.name or "",
+            }
+            if tag.ability and type(tag.ability.orbital_hand) == "string" and tag.ability.orbital_hand ~= "" then
+              tag_entry.orbital_hand = tag.ability.orbital_hand
+            end
+            tags[#tags + 1] = tag_entry
+          end
+        end
+        state_data.tags = tags
+      end
+      if G.pack_cards and not G.pack_cards.REMOVED and G.GAME.pack_choices then
+        state_data.pack_choices = G.GAME.pack_choices
+      end
+    end
   end
 
   -- Always available areas

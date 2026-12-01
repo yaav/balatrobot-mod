@@ -5,6 +5,7 @@
 -- ==========================================================================
 
 ---@class Request.Endpoint.Gamestate.Params
+---@field extended boolean? include extended run counters, tags, and pack_choices
 
 -- ==========================================================================
 -- Gamestate Endpoint
@@ -17,15 +18,21 @@ return {
 
   description = "Get current game state",
 
-  schema = {},
+  schema = {
+    extended = {
+      type = "boolean",
+      required = false,
+      description = "Include extended run counters, tags, and pack_choices",
+    },
+  },
 
   requires_state = nil,
 
-  ---@param _ Request.Endpoint.Gamestate.Params
+  ---@param args Request.Endpoint.Gamestate.Params
   ---@param send_response fun(response: Response.Endpoint)
-  execute = function(_, send_response)
+  execute = function(args, send_response)
     sendDebugMessage("Init gamestate()", "BB.ENDPOINTS")
-    local state_data = BB_GAMESTATE.get_gamestate()
+    local state_data = BB_GAMESTATE.get_gamestate({ extended = args and args.extended == true })
     sendDebugMessage("Return gamestate()", "BB.ENDPOINTS")
     send_response(state_data)
   end,

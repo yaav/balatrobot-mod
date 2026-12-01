@@ -84,6 +84,7 @@ return {
   ---@param send_response fun(response: Response.Endpoint)
   execute = function(args, send_response)
     sendDebugMessage("Init pack()", "BB.ENDPOINTS")
+    local req_sock = BB_SERVER and BB_SERVER.client_socket
 
     -- Validate that exactly one of card or skip is provided
     local set = 0
@@ -119,6 +120,25 @@ return {
       return
     end
 
+    local pack_closing = (G.booster_pack == nil)
+      or (
+        G.booster_pack.alignment
+        and G.booster_pack.alignment.offset
+        and G.booster_pack.alignment.offset.y
+        and G.ROOM
+        and G.ROOM.T
+        and G.booster_pack.alignment.offset.y > G.ROOM.T.y
+      )
+    local use_in_progress = (G.CONTROLLER and G.CONTROLLER.locks and G.CONTROLLER.locks.use)
+      or G.TAROT_INTERRUPT ~= nil
+    if pack_closing or use_in_progress then
+      send_response({
+        message = "Pack is busy or closing",
+        name = BB_ERROR_NAMES.INVALID_STATE,
+      })
+      return
+    end
+
     -- Helper function to perform card selection and handle response
     local function select_card()
       local pos = args.card + 1
@@ -135,11 +155,12 @@ return {
       local card = G.pack_cards.cards[pos]
       local card_key = card.config and card.config.center and card.config.center.key
 
-      -- Check if card is a Joker and validate that we have room
+      -- Check if card is a Joker and validate that we have room (Negative provides +1 slot)
       if card.ability and card.ability.set == "Joker" then
+        local is_negative = card.edition and card.edition.negative
         local joker_count = G.jokers and G.jokers.config and G.jokers.config.card_count or 0
         local joker_limit = G.jokers and G.jokers.config and G.jokers.config.card_limit or 0
-        if joker_count >= joker_limit then
+        if not is_negative and joker_count >= joker_limit then
           send_response({
             message = "Cannot select joker, joker slots are full. Current: "
               .. joker_count
@@ -246,6 +267,9 @@ return {
         trigger = "condition",
         blocking = false,
         func = function()
+          if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
+            return true
+          end
           -- Check if more selections remain (mega packs decrement pack_choices)
           if pack_choices_before == 2 and G.GAME.pack_choices and G.GAME.pack_choices == 1 then
             -- Pack stays open - wait for stabilization
@@ -260,11 +284,11 @@ return {
               return true
             end
           else
-            -- Pack closes - wait for return to shop
+            -- Pack closes - wait for return to shop or blind select
             local pack_closed = not G.pack_cards or G.pack_cards.REMOVED
-            local back_to_shop = G.STATE == G.STATES.SHOP
+            local back_from_pack = G.STATE == G.STATES.SHOP or G.STATE == G.STATES.BLIND_SELECT
 
-            if pack_closed and back_to_shop then
+            if pack_closed and back_from_pack then
               sendDebugMessage("Return pack() after selection", "BB.ENDPOINTS")
               send_response(BB_GAMESTATE.get_gamestate())
               return true
@@ -283,15 +307,18 @@ return {
       sendDebugMessage(string.format("Pack: skipping (%d cards remaining)", pack_count), "BB.ENDPOINTS")
       G.FUNCS.skip_booster({})
 
-      -- Wait for pack to close and return to shop
+      -- Wait for pack to close and return to shop or blind select
       G.E_MANAGER:add_event(Event({
         trigger = "condition",
         blocking = false,
         func = function()
+          if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
+            return true
+          end
           local pack_closed = not G.pack_cards or G.pack_cards.REMOVED
-          local back_to_shop = G.STATE == G.STATES.SHOP
+          local back_from_pack = G.STATE == G.STATES.SHOP or G.STATE == G.STATES.BLIND_SELECT
 
-          if pack_closed and back_to_shop then
+          if pack_closed and back_from_pack then
             sendDebugMessage("Return pack() after skip", "BB.ENDPOINTS")
             send_response(BB_GAMESTATE.get_gamestate())
             return true
@@ -304,12 +331,19 @@ return {
     end
 
     -- Wait for hand cards to load for Arcana and Spectral packs
-    local pack_key = G.pack_cards
-      and G.pack_cards.cards
-      and G.pack_cards.cards[1]
-      and G.pack_cards.cards[1].ability
-      and G.pack_cards.cards[1].ability.set
-    local needs_hand = pack_key == "Tarot" or pack_key == "Spectral"
+    local booster_center = SMODS
+      and SMODS.OPENED_BOOSTER
+      and SMODS.OPENED_BOOSTER.config
+      and SMODS.OPENED_BOOSTER.config.center
+    local needs_hand
+    if booster_center ~= nil then
+      needs_hand = booster_center.draw_hand == true
+    else
+      local first_card = G.pack_cards and G.pack_cards.cards and G.pack_cards.cards[1]
+      local pack_key = first_card and first_card.ability and first_card.ability.set
+      local first_key = first_card and first_card.config and first_card.config.center and first_card.config.center.key
+      needs_hand = pack_key == "Tarot" or (pack_key == "Spectral" and first_key ~= "c_black_hole")
+    end
 
     if needs_hand then
       -- Wait for hand cards to be fully loaded and positioned
@@ -319,6 +353,12 @@ return {
         trigger = "condition",
         blocking = false,
         func = function()
+          if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
+            return true
+          end
+          if not G.pack_cards or G.pack_cards.REMOVED or G.STATE ~= G.STATES.SMODS_BOOSTER_OPENED then
+            return true
+          end
           -- Wait for state transition to complete (ensures hand is fully dealt)
           if not G.STATE_COMPLETE then
             return false

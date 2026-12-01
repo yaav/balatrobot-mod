@@ -36,12 +36,13 @@ return {
     },
   },
 
-  requires_state = { G.STATES.SELECTING_HAND, G.STATES.SHOP },
+  requires_state = { G.STATES.SELECTING_HAND, G.STATES.SHOP, G.STATES.SMODS_BOOSTER_OPENED, G.STATES.BLIND_SELECT },
 
   ---@param args Request.Endpoint.Use.Params
   ---@param send_response fun(response: Response.Endpoint)
   execute = function(args, send_response)
     sendDebugMessage("Init use()", "BB.ENDPOINTS")
+    local req_sock = BB_SERVER and BB_SERVER.client_socket
 
     -- Step 1: Consumable Index Validation
     if args.consumable < 0 or args.consumable >= #G.consumeables.cards then
@@ -53,16 +54,19 @@ return {
     end
 
     local consumable_card = G.consumeables.cards[args.consumable + 1]
+    local card_key = consumable_card.config and consumable_card.config.center and consumable_card.config.center.key
+    local is_aura = (card_key == "c_aura")
 
     -- Step 2: Determine Card Selection Requirements
-    local requires_cards = consumable_card.ability.consumeable.max_highlighted ~= nil
+    local requires_cards = is_aura or (consumable_card.ability.consumeable.max_highlighted ~= nil)
 
     -- Step 3: State Validation for Card-Selecting Consumables
-    if requires_cards and G.STATE ~= G.STATES.SELECTING_HAND then
+    local has_pack_hand = G.STATE == G.STATES.SMODS_BOOSTER_OPENED and G.hand and G.hand.cards and #G.hand.cards > 0
+    if requires_cards and G.STATE ~= G.STATES.SELECTING_HAND and not has_pack_hand then
       send_response({
         message = "Consumable '"
           .. consumable_card.ability.name
-          .. "' requires card selection and can only be used in SELECTING_HAND state",
+          .. "' requires card selection and can only be used when a hand is dealt",
         name = BB_ERROR_NAMES.INVALID_STATE,
       })
       return
@@ -92,8 +96,8 @@ return {
 
     -- Step 5: Explicit Min/Max Card Count Validation
     if requires_cards then
-      local min_cards = consumable_card.ability.consumeable.min_highlighted or 1
-      local max_cards = consumable_card.ability.consumeable.max_highlighted
+      local min_cards = is_aura and 1 or (consumable_card.ability.consumeable.min_highlighted or 1)
+      local max_cards = is_aura and 1 or consumable_card.ability.consumeable.max_highlighted
       local card_count = #args.cards
 
       -- Check if consumable requires exact number of cards
@@ -197,8 +201,16 @@ return {
       trigger = "condition",
       blocking = false,
       func = function()
+        if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
+          return true
+        end
         -- Condition 1: State restored
-        local state_restored = G.STATE == G.STATES.SELECTING_HAND or G.STATE == G.STATES.SHOP
+        local state_restored = (
+          G.STATE == G.STATES.SELECTING_HAND
+          or G.STATE == G.STATES.SHOP
+          or G.STATE == G.STATES.SMODS_BOOSTER_OPENED
+          or G.STATE == G.STATES.BLIND_SELECT
+        )
 
         -- Condition 2: Controller unlocked
         local controller_unlocked = not G.CONTROLLER.locks.use

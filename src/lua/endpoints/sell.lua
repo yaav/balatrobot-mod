@@ -32,12 +32,13 @@ return {
     },
   },
 
-  requires_state = { G.STATES.SELECTING_HAND, G.STATES.SHOP },
+  requires_state = { G.STATES.SELECTING_HAND, G.STATES.SHOP, G.STATES.SMODS_BOOSTER_OPENED, G.STATES.BLIND_SELECT },
 
   ---@param args Request.Endpoint.Sell.Params
   ---@param send_response fun(response: Response.Endpoint)
   execute = function(args, send_response)
     sendDebugMessage("Init sell()", "BB.ENDPOINTS")
+    local req_sock = BB_SERVER and BB_SERVER.client_socket
 
     -- Validate exactly one parameter is provided
     local param_count = (args.joker and 1 or 0) + (args.consumable and 1 or 0)
@@ -94,6 +95,13 @@ return {
     end
 
     local card = source_array[pos]
+    if card.can_sell_card and not card:can_sell_card() then
+      send_response({
+        message = "Card cannot be sold",
+        name = BB_ERROR_NAMES.NOT_ALLOWED,
+      })
+      return
+    end
 
     -- Track initial state for completion verification
     local area = sell_type == "joker" and G.jokers or G.consumeables
@@ -101,6 +109,8 @@ return {
     local initial_money = G.GAME.dollars
     local expected_money = initial_money + card.sell_cost
     local card_id = card.sort_id
+    local card_key = card.config and card.config.center and card.config.center.key or nil
+    local is_invisible = (card_key == "j_invisible")
 
     -- Log what we're selling
     local item_name = card.ability and card.ability.name or "Unknown"
@@ -121,12 +131,19 @@ return {
       trigger = "condition",
       blocking = false,
       func = function()
-        -- Check all 5 completion criteria
+        if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
+          return true
+        end
+
+        -- Check completion criteria
         local current_area = sell_type == "joker" and G.jokers or G.consumeables
         local current_array = current_area.cards
 
-        -- 1. Card count decreased by 1
-        local count_decreased = (current_area.config.card_count == initial_count - 1)
+        -- 1. Card count decreased by 1 (or <= initial_count for Invisible Joker duplication)
+        local count_ok = is_invisible
+            and (current_area.config.card_count <= initial_count)
+          or (current_area.config.card_count == initial_count - 1)
+        local selling_locked = G.CONTROLLER and G.CONTROLLER.locks and G.CONTROLLER.locks.selling_card
 
         -- 2. Money increased by sell_cost
         local money_increased = (G.GAME.dollars == expected_money)
@@ -144,10 +161,15 @@ return {
         local state_stable = G.STATE_COMPLETE == true
 
         -- 5. Still in valid state
-        local valid_state = (G.STATE == G.STATES.SHOP or G.STATE == G.STATES.SELECTING_HAND)
+        local valid_state = (
+          G.STATE == G.STATES.SHOP
+          or G.STATE == G.STATES.SELECTING_HAND
+          or G.STATE == G.STATES.SMODS_BOOSTER_OPENED
+          or G.STATE == G.STATES.BLIND_SELECT
+        )
 
         -- All conditions must be met
-        if count_decreased and money_increased and card_gone and state_stable and valid_state then
+        if count_ok and not selling_locked and money_increased and card_gone and state_stable and valid_state then
           sendDebugMessage("Return sell()", "BB.ENDPOINTS")
           send_response(BB_GAMESTATE.get_gamestate())
           return true
