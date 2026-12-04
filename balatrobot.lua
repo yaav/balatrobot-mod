@@ -23,6 +23,7 @@ BB_ENDPOINTS = {
   "src/lua/endpoints/menu.lua",
   "src/lua/endpoints/start.lua",
   "src/lua/endpoints/endless.lua",
+  "src/lua/endpoints/dismiss_unlock.lua",
   -- Blind selection endpoints
   "src/lua/endpoints/skip.lua",
   "src/lua/endpoints/select.lua",

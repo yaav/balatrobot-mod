@@ -39,6 +39,7 @@ return {
         "extended_gamestate",
         "profile_progress",
         "endless",
+        "dismiss_unlock",
       },
     })
   end,

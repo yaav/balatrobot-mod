@@ -8,6 +8,7 @@
 local Validator = assert(SMODS.load_file("src/lua/core/validator.lua"))()
 ---@type BB_LOGGER
 local BB_LOGGER = assert(SMODS.load_file("src/lua/utils/logger.lua"))()
+local BB_HELPERS = assert(SMODS.load_file("src/lua/utils/helpers.lua"))()
 local socket = require("socket")
 
 ---@type table<integer, string>?
@@ -209,13 +210,20 @@ function BB_DISPATCHER.dispatch(request)
       and request.method ~= "save"
       and request.method ~= "add"
       and request.method ~= "endless"
+      and request.method ~= "dismiss_unlock"
     if is_gameplay_action and G and (G.OVERLAY_MENU ~= nil or (G.SETTINGS and G.SETTINGS.paused)) then
+      local block_msg = "Game is paused or an overlay menu is open"
+      if BB_HELPERS.is_win_overlay_open() then
+        block_msg = "Win overlay menu is open"
+      elseif BB_HELPERS.is_unlock_overlay_open() then
+        block_msg = "Unlock overlay menu is open"
+      end
       sendWarnMessage(
-        string.format("%s: blocked while paused or overlay menu is open", request.method),
+        string.format("%s: blocked (%s)", request.method, block_msg),
         "BB.STATE"
       )
       BB_DISPATCHER.send_error(
-        "Game is paused or an overlay menu is open",
+        block_msg,
         BB_ERROR_NAMES.INVALID_STATE
       )
       return

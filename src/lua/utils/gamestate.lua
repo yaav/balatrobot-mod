@@ -8,6 +8,7 @@
 ---@field get_blinds_info fun(): table<string, Blind>
 ---@field get_gamestate fun(): GameState
 local gamestate = {}
+local BB_HELPERS = assert(SMODS.load_file("src/lua/utils/helpers.lua"))()
 
 -- ==========================================================================
 -- State Name Mapping
@@ -825,12 +826,12 @@ function gamestate.get_gamestate(opts)
         state_data.pack_choices = G.GAME.pack_choices
       end
       state_data.seeded = G.GAME.seeded == true
-      state_data.win_overlay = (
-        G.OVERLAY_MENU ~= nil
-        and G.OVERLAY_MENU.config ~= nil
-        and G.OVERLAY_MENU.config.id == "you_win_UI"
-      )
     end
+  end
+
+  if opts and opts.extended == true then
+    state_data.win_overlay = BB_HELPERS.is_win_overlay_open()
+    state_data.unlock_overlay = BB_HELPERS.is_unlock_overlay_open()
   end
 
   -- Always available areas

@@ -64,4 +64,56 @@ function M.is_pack_hand_ready(allow_partial)
   return #G.hand.cards == 0 or (G.hand.cards[1] ~= nil and G.hand.cards[1].T ~= nil and G.hand.cards[1].T.x ~= nil)
 end
 
+---@return boolean
+function M.is_win_overlay_open()
+  local menu = G and G.OVERLAY_MENU
+  if not menu then
+    return false
+  end
+  if menu.config and menu.config.id == "you_win_UI" then
+    return true
+  end
+  if menu.UIRoot and menu.UIRoot.config and menu.UIRoot.config.id == "you_win_UI" then
+    return true
+  end
+  if menu.definition and menu.definition.config and menu.definition.config.id == "you_win_UI" then
+    return true
+  end
+  if menu.get_UIE_by_ID and menu:get_UIE_by_ID("you_win_UI") ~= nil then
+    return true
+  end
+  return false
+end
+
+---@return boolean
+function M.is_unlock_overlay_open()
+  local menu = G and G.OVERLAY_MENU
+  if not menu then
+    return false
+  end
+  if menu.joker_unlock_table ~= nil then
+    return true
+  end
+  if menu.get_UIE_by_ID then
+    local back_btn = menu:get_UIE_by_ID("overlay_menu_back_button")
+    if back_btn and back_btn.config and back_btn.config.button == "continue_unlock" then
+      return true
+    end
+  end
+  return false
+end
+
+---@return integer
+function M.dismiss_unlock_overlays()
+  local dismissed = 0
+  if not (G and G.FUNCS and G.FUNCS.continue_unlock) then
+    return 0
+  end
+  while dismissed < 64 and M.is_unlock_overlay_open() do
+    G.FUNCS.continue_unlock()
+    dismissed = dismissed + 1
+  end
+  return dismissed
+end
+
 return M

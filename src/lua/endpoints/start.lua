@@ -1,5 +1,7 @@
 -- src/lua/endpoints/start.lua
 
+local BB_HELPERS = assert(SMODS.load_file("src/lua/utils/helpers.lua"))()
+
 -- ==========================================================================
 -- Start Endpoint Params
 -- ==========================================================================
@@ -102,7 +104,8 @@ return {
       return
     end
 
-    -- Reset the game (setup_run and exit_overlay_menu)
+    -- Reset the game (dismiss any unlock overlay, setup_run and exit_overlay_menu)
+    BB_HELPERS.dismiss_unlock_overlays()
     G.FUNCS.setup_run({ config = {} })
     G.FUNCS.exit_overlay_menu()
 
@@ -151,6 +154,7 @@ return {
     -- Wait for run to start using Balatro's Event Manager
     G.E_MANAGER:add_event(Event({
       no_delete = true,
+      pause_force = true,
       trigger = "condition",
       blocking = false,
       blockable = false,
@@ -158,15 +162,19 @@ return {
         if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
           return true
         end
+        if BB_HELPERS.is_unlock_overlay_open() then
+          BB_HELPERS.dismiss_unlock_overlays()
+        end
         local done = (
           G.GAME.blind_on_deck ~= nil
           and G.blind_select_opts ~= nil
           and G.blind_select_opts["small"] ~= nil
           and G.blind_select_opts["small"]:get_UIE_by_ID("tag_Small") ~= nil
+          and not BB_HELPERS.is_unlock_overlay_open()
         )
         if done then
           sendDebugMessage("Return start()", "BB.ENDPOINTS")
-          local state_data = BB_GAMESTATE.get_gamestate()
+          local state_data = BB_GAMESTATE.get_gamestate({ extended = true })
           send_response(state_data)
         end
 
