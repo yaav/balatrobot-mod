@@ -43,12 +43,10 @@ return {
         if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
           return true
         end
-        if BB_HELPERS.is_unlock_overlay_open() then
-          BB_HELPERS.dismiss_unlock_overlays()
+        if BB_HELPERS.step_dismiss_unlock_overlay() then
+          return false
         end
-        local done = G.STATE == G.STATES.MENU
-          and G.MAIN_MENU_UI ~= nil
-          and not BB_HELPERS.is_unlock_overlay_open()
+        local done = G.STATE == G.STATES.MENU and G.MAIN_MENU_UI ~= nil
 
         if done then
           sendDebugMessage("Return menu()", "BB.ENDPOINTS")

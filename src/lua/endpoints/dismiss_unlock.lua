@@ -29,15 +29,15 @@ return {
     sendDebugMessage("Init dismiss_unlock()", "BB.ENDPOINTS")
     local req_sock = BB_SERVER and BB_SERVER.client_socket
 
-    local dismissed = BB_HELPERS.dismiss_unlock_overlays()
-    if dismissed == 0 then
-      if G and G.OVERLAY_MENU ~= nil then
-        send_response({
-          message = "Current overlay menu is not an unlock dialogue",
-          name = BB_ERROR_NAMES.INVALID_STATE,
-        })
-        return
-      end
+    if G and G.OVERLAY_MENU ~= nil and not BB_HELPERS.is_unlock_overlay_open() then
+      send_response({
+        message = "Current overlay menu is not an unlock dialogue",
+        name = BB_ERROR_NAMES.INVALID_STATE,
+      })
+      return
+    end
+
+    if not BB_HELPERS.is_unlock_overlay_open() and not BB_HELPERS.has_pending_unlocks() then
       sendDebugMessage("Return dismiss_unlock() - no unlock overlay open", "BB.ENDPOINTS")
       send_response(BB_GAMESTATE.get_gamestate({ extended = true }))
       return
@@ -53,12 +53,18 @@ return {
         if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
           return true
         end
-        if BB_HELPERS.is_unlock_overlay_open() then
-          BB_HELPERS.dismiss_unlock_overlays()
+        if G and G.OVERLAY_MENU ~= nil and not BB_HELPERS.is_unlock_overlay_open() then
+          send_response({
+            message = "Current overlay menu is not an unlock dialogue",
+            name = BB_ERROR_NAMES.INVALID_STATE,
+          })
+          return true
+        end
+        if BB_HELPERS.step_dismiss_unlock_overlay() then
           return false
         end
         local frame_locked = G.CONTROLLER and G.CONTROLLER.locks and G.CONTROLLER.locks.frame
-        local done = not BB_HELPERS.is_unlock_overlay_open() and not frame_locked
+        local done = not frame_locked
         if done then
           sendDebugMessage("Return dismiss_unlock()", "BB.ENDPOINTS")
           send_response(BB_GAMESTATE.get_gamestate({ extended = true }))

@@ -103,17 +103,31 @@ function M.is_unlock_overlay_open()
   return false
 end
 
----@return integer
-function M.dismiss_unlock_overlays()
-  local dismissed = 0
-  if not (G and G.FUNCS and G.FUNCS.continue_unlock) then
-    return 0
+---@return boolean
+function M.has_pending_unlocks()
+  local q = G and G.E_MANAGER and G.E_MANAGER.queues and G.E_MANAGER.queues.unlock
+  return type(q) == "table" and #q > 0
+end
+
+---@return boolean still_pending
+function M.step_dismiss_unlock_overlay()
+  local menu = G and G.OVERLAY_MENU
+  if menu and M.is_unlock_overlay_open() then
+    -- Let at least one full EventManager pass run before closing so UI_definitions.lua's
+    -- immediate `G.OVERLAY_MENU.joker_unlock_table = card.ID` event finishes safely.
+    menu._bb_unlock_ticks = (menu._bb_unlock_ticks or 0) + 1
+    if menu._bb_unlock_ticks < 2 then
+      return true
+    end
+    if G.FUNCS and G.FUNCS.exit_overlay_menu then
+      G.FUNCS.exit_overlay_menu()
+    end
+    if G.CONTROLLER and G.CONTROLLER.mod_cursor_context_layer then
+      G.CONTROLLER:mod_cursor_context_layer(-2000)
+    end
+    return true
   end
-  while dismissed < 64 and M.is_unlock_overlay_open() do
-    G.FUNCS.continue_unlock()
-    dismissed = dismissed + 1
-  end
-  return dismissed
+  return M.has_pending_unlocks()
 end
 
 return M

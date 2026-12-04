@@ -71,15 +71,13 @@ return {
         if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
           return true
         end
-        if BB_HELPERS.is_unlock_overlay_open() then
-          BB_HELPERS.dismiss_unlock_overlays()
+        if BB_HELPERS.step_dismiss_unlock_overlay() then
           return false
         end
         local frame_locked = G.CONTROLLER and G.CONTROLLER.locks and G.CONTROLLER.locks.frame
         local done = G.OVERLAY_MENU == nil
           and not (G.SETTINGS and G.SETTINGS.paused)
           and not frame_locked
-          and not BB_HELPERS.is_unlock_overlay_open()
         if done then
           sendDebugMessage("Return endless()", "BB.ENDPOINTS")
           send_response(BB_GAMESTATE.get_gamestate({ extended = true }))

@@ -104,8 +104,7 @@ return {
       return
     end
 
-    -- Reset the game (dismiss any unlock overlay, setup_run and exit_overlay_menu)
-    BB_HELPERS.dismiss_unlock_overlays()
+    -- Reset the game (setup_run and exit_overlay_menu)
     G.FUNCS.setup_run({ config = {} })
     G.FUNCS.exit_overlay_menu()
 
@@ -162,15 +161,14 @@ return {
         if req_sock and BB_SERVER and BB_SERVER.client_socket ~= req_sock then
           return true
         end
-        if BB_HELPERS.is_unlock_overlay_open() then
-          BB_HELPERS.dismiss_unlock_overlays()
+        if BB_HELPERS.step_dismiss_unlock_overlay() then
+          return false
         end
         local done = (
           G.GAME.blind_on_deck ~= nil
           and G.blind_select_opts ~= nil
           and G.blind_select_opts["small"] ~= nil
           and G.blind_select_opts["small"]:get_UIE_by_ID("tag_Small") ~= nil
-          and not BB_HELPERS.is_unlock_overlay_open()
         )
         if done then
           sendDebugMessage("Return start()", "BB.ENDPOINTS")
