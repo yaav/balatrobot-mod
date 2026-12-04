@@ -10,6 +10,7 @@ BB_ENDPOINTS = {
   "src/lua/endpoints/health.lua",
   -- Gamestate endpoints
   "src/lua/endpoints/gamestate.lua",
+  "src/lua/endpoints/profile_progress.lua",
   -- Save/load endpoints
   "src/lua/endpoints/save.lua",
   "src/lua/endpoints/load.lua",
@@ -21,6 +22,7 @@ BB_ENDPOINTS = {
   -- Gameplay endpoints
   "src/lua/endpoints/menu.lua",
   "src/lua/endpoints/start.lua",
+  "src/lua/endpoints/endless.lua",
   -- Blind selection endpoints
   "src/lua/endpoints/skip.lua",
   "src/lua/endpoints/select.lua",

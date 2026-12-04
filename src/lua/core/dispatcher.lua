@@ -205,7 +205,10 @@ function BB_DISPATCHER.dispatch(request)
       return
     end
 
-    local is_gameplay_action = request.method ~= "start" and request.method ~= "save" and request.method ~= "add"
+    local is_gameplay_action = request.method ~= "start"
+      and request.method ~= "save"
+      and request.method ~= "add"
+      and request.method ~= "endless"
     if is_gameplay_action and G and (G.OVERLAY_MENU ~= nil or (G.SETTINGS and G.SETTINGS.paused)) then
       sendWarnMessage(
         string.format("%s: blocked while paused or overlay menu is open", request.method),

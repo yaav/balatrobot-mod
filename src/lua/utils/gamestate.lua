@@ -824,6 +824,12 @@ function gamestate.get_gamestate(opts)
       if G.pack_cards and not G.pack_cards.REMOVED and G.GAME.pack_choices then
         state_data.pack_choices = G.GAME.pack_choices
       end
+      state_data.seeded = G.GAME.seeded == true
+      state_data.win_overlay = (
+        G.OVERLAY_MENU ~= nil
+        and G.OVERLAY_MENU.config ~= nil
+        and G.OVERLAY_MENU.config.id == "you_win_UI"
+      )
     end
   end
 

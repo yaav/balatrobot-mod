@@ -37,6 +37,8 @@ return {
         "blind_select_rearrange",
         "aura_use",
         "extended_gamestate",
+        "profile_progress",
+        "endless",
       },
     })
   end,
