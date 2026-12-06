@@ -48,7 +48,39 @@ local STAKE_ENUM_TO_NUMBER = {
 -- Start Endpoint
 -- ==========================================================================
 
-local unseeded_start_seq = 0
+local function ensure_start_seed_hook()
+  if _G._BB_HOOKED_START_SEED or type(generate_starting_seed) ~= "function" then
+    return
+  end
+  _G._BB_HOOKED_START_SEED = true
+  local orig_generate_starting_seed = generate_starting_seed
+  generate_starting_seed = function(...)
+    if not _G._BB_PENDING_UNSEEDED_START then
+      return orig_generate_starting_seed(...)
+    end
+    _G._BB_PENDING_UNSEEDED_START = false
+    _G._BB_UNSEEDED_START_SEQ = (_G._BB_UNSEEDED_START_SEQ or 0) + 1
+    local t_now = (love and love.timer and love.timer.getTime and love.timer.getTime()) or os.clock()
+    local lm = (love and love.math and love.math.random and love.math.random()) or 0
+    local mix = (os.time() % 100000)
+      + (t_now % 10000) * 1000.0
+      + _G._BB_UNSEEDED_START_SEQ * 7919.137
+      + lm * 9973.0
+    local hover = G and G.CONTROLLER and G.CONTROLLER.cursor_hover
+    local prev_time = hover and hover.time
+    if hover then
+      hover.time = mix
+    end
+    local ok, seed = pcall(orig_generate_starting_seed, ...)
+    if hover then
+      hover.time = prev_time
+    end
+    if not ok then
+      error(seed, 0)
+    end
+    return seed
+  end
+end
 
 ---@type Endpoint
 return {
@@ -150,15 +182,8 @@ return {
       "BB.ENDPOINTS"
     )
     local req_sock = BB_SERVER and BB_SERVER.client_socket
-    if not args.seed then
-      unseeded_start_seq = unseeded_start_seq + 1
-      local t_now = (love and love.timer and love.timer.getTime and love.timer.getTime()) or os.clock()
-      local mix = (os.time() % 100000) + t_now * 1000.0 + unseeded_start_seq * 7919.137
-      if G and G.CONTROLLER and G.CONTROLLER.cursor_hover then
-        G.CONTROLLER.cursor_hover.time = mix
-      end
-      math.randomseed(math.floor(mix * 1000) % 2147483647)
-    end
+    ensure_start_seed_hook()
+    _G._BB_PENDING_UNSEEDED_START = (args.seed == nil)
     G.FUNCS.start_run(nil, run_params)
 
     -- Wait for run to start using Balatro's Event Manager
