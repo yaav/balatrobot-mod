@@ -61,6 +61,18 @@ assert(SMODS.load_file("src/lua/core/dispatcher.lua"))() -- define BB_DISPATCHER
 BB_GAMESTATE = assert(SMODS.load_file("src/lua/utils/gamestate.lua"))()
 assert(SMODS.load_file("src/lua/utils/errors.lua"))()
 
+-- Hook card_eval_status_text once to observe visible joker trigger popups for Amber Acorn
+if type(card_eval_status_text) == "function" and not _G._BB_HOOKED_CARD_EVAL then
+  _G._BB_HOOKED_CARD_EVAL = true
+  local orig_card_eval_status_text = card_eval_status_text
+  card_eval_status_text = function(card, eval_type, amt, percent, dir, extra)
+    if BB_GAMESTATE and BB_GAMESTATE.observe_card_eval then
+      pcall(BB_GAMESTATE.observe_card_eval, card, eval_type, amt, extra)
+    end
+    return orig_card_eval_status_text(card, eval_type, amt, percent, dir, extra)
+  end
+end
+
 -- Initialize Server
 local server_success = BB_SERVER.init()
 if not server_success then

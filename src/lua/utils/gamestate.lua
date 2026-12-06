@@ -5,10 +5,133 @@
 ---@class GameStateModule
 ---@field on_game_over (fun(state: GameState))?
 ---@field check_game_over fun()
+---@field observe_card_eval fun(card: table?, eval_type: string?, amt: any, extra: table?)
 ---@field get_blinds_info fun(): table<string, Blind>
----@field get_gamestate fun(): GameState
+---@field get_gamestate fun(opts?: table): GameState
 local gamestate = {}
 local BB_HELPERS = assert(SMODS.load_file("src/lua/utils/helpers.lua"))()
+
+local trigger_round_key = nil
+local triggers_by_card = setmetatable({}, { __mode = "k" })
+
+local function current_trigger_round_key()
+  if not G or not G.GAME or not G.STATES then
+    return nil
+  end
+  local active = G.STATE == G.STATES.SELECTING_HAND
+    or G.STATE == G.STATES.HAND_PLAYED
+    or G.STATE == G.STATES.DRAW_TO_HAND
+    or G.STATE == G.STATES.NEW_ROUND
+  if not active then
+    return nil
+  end
+  local seed = (G.GAME.pseudorandom and G.GAME.pseudorandom.seed) or ""
+  local ante = (G.GAME.round_resets and G.GAME.round_resets.ante) or 0
+  local round = G.GAME.round or 0
+  return tostring(seed) .. ":" .. tostring(ante) .. ":" .. tostring(round)
+end
+
+local function ensure_trigger_round()
+  local key = current_trigger_round_key()
+  if key ~= trigger_round_key then
+    trigger_round_key = key
+    triggers_by_card = setmetatable({}, { __mode = "k" })
+  end
+  return key ~= nil
+end
+
+---Zero-cheat observation of visible popup trigger types over G.jokers cards during blind play.
+---@param card table?
+---@param eval_type string?
+---@param amt any
+---@param extra table?
+function gamestate.observe_card_eval(card, eval_type, amt, extra)
+  if type(card) ~= "table" or not ensure_trigger_round() then
+    return
+  end
+  if not G or not G.jokers or type(G.jokers.cards) ~= "table" then
+    return
+  end
+  local in_jokers = false
+  for _, j in ipairs(G.jokers.cards) do
+    if j == card then
+      in_jokers = true
+      break
+    end
+  end
+  if not in_jokers then
+    return
+  end
+  local obs = triggers_by_card[card]
+  if not obs then
+    obs = {
+      saw_mult = false,
+      saw_xmult = false,
+      saw_chips = false,
+      saw_retrigger = false,
+      saw_level_up = false,
+    }
+    triggers_by_card[card] = obs
+  end
+  local num_amt = tonumber(amt)
+  local saw_structured = false
+  if eval_type == "mult" or eval_type == "h_mult" then
+    if num_amt and num_amt > 0 then
+      obs.saw_mult = true
+      saw_structured = true
+    end
+  elseif eval_type == "x_mult" then
+    if num_amt and num_amt > 1 then
+      obs.saw_xmult = true
+      saw_structured = true
+    end
+  elseif eval_type == "chips" then
+    if num_amt and num_amt > 0 then
+      obs.saw_chips = true
+      saw_structured = true
+    end
+  end
+  if type(extra) == "table" then
+    local extra_mult = tonumber(extra.mult_mod or extra.mult or extra.h_mult)
+    if extra_mult and extra_mult > 0 then
+      obs.saw_mult = true
+      saw_structured = true
+    end
+    local extra_xmult = tonumber(extra.Xmult_mod or extra.x_mult or extra.Xmult)
+    if extra_xmult and extra_xmult > 1 then
+      obs.saw_xmult = true
+      saw_structured = true
+    end
+    local extra_chips = tonumber(extra.chip_mod or extra.chips)
+    if extra_chips and extra_chips > 0 then
+      obs.saw_chips = true
+      saw_structured = true
+    end
+    local reps = tonumber(extra.repetitions)
+    if reps and reps > 0 then
+      obs.saw_retrigger = true
+      saw_structured = true
+    end
+    if extra.level_up then
+      obs.saw_level_up = true
+      saw_structured = true
+    end
+    if not saw_structured and type(extra.message) == "string" then
+      local msg = string.lower(extra.message)
+      if string.find(msg, "again", 1, true) then
+        obs.saw_retrigger = true
+      elseif string.find(msg, "level up", 1, true) then
+        obs.saw_level_up = true
+      elseif string.match(msg, "^x%s*%d") or string.match(msg, "^×%s*%d") then
+        obs.saw_xmult = true
+      elseif string.match(msg, "^%+%s*%d+.*mult") then
+        obs.saw_mult = true
+      elseif string.match(msg, "^%+%s*%d+.*chip") then
+        obs.saw_chips = true
+      end
+    end
+  end
+end
 
 -- ==========================================================================
 -- State Name Mapping
@@ -832,6 +955,43 @@ function gamestate.get_gamestate(opts)
   if opts and opts.extended == true then
     state_data.win_overlay = BB_HELPERS.is_win_overlay_open()
     state_data.unlock_overlay = BB_HELPERS.is_unlock_overlay_open()
+    local active_round = ensure_trigger_round()
+    if active_round and G.jokers and type(G.jokers.cards) == "table" and #G.jokers.cards > 0 then
+      local has_face_down = false
+      for _, j in ipairs(G.jokers.cards) do
+        if j and j.facing == "back" then
+          has_face_down = true
+          break
+        end
+      end
+      if has_face_down then
+        local joker_triggers = {}
+        local any_trigger = false
+        for _, j in ipairs(G.jokers.cards) do
+          local obs = triggers_by_card[j]
+          local entry = {
+            saw_mult = (obs and obs.saw_mult) == true,
+            saw_xmult = (obs and obs.saw_xmult) == true,
+            saw_chips = (obs and obs.saw_chips) == true,
+            saw_retrigger = (obs and obs.saw_retrigger) == true,
+            saw_level_up = (obs and obs.saw_level_up) == true,
+          }
+          if
+            entry.saw_mult
+            or entry.saw_xmult
+            or entry.saw_chips
+            or entry.saw_retrigger
+            or entry.saw_level_up
+          then
+            any_trigger = true
+          end
+          joker_triggers[#joker_triggers + 1] = entry
+        end
+        if any_trigger then
+          state_data.joker_triggers = joker_triggers
+        end
+      end
+    end
   end
 
   -- Always available areas

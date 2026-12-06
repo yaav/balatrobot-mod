@@ -48,6 +48,8 @@ local STAKE_ENUM_TO_NUMBER = {
 -- Start Endpoint
 -- ==========================================================================
 
+local unseeded_start_seq = 0
+
 ---@type Endpoint
 return {
 
@@ -148,6 +150,15 @@ return {
       "BB.ENDPOINTS"
     )
     local req_sock = BB_SERVER and BB_SERVER.client_socket
+    if not args.seed then
+      unseeded_start_seq = unseeded_start_seq + 1
+      local t_now = (love and love.timer and love.timer.getTime and love.timer.getTime()) or os.clock()
+      local mix = (os.time() % 100000) + t_now * 1000.0 + unseeded_start_seq * 7919.137
+      if G and G.CONTROLLER and G.CONTROLLER.cursor_hover then
+        G.CONTROLLER.cursor_hover.time = mix
+      end
+      math.randomseed(math.floor(mix * 1000) % 2147483647)
+    end
     G.FUNCS.start_run(nil, run_params)
 
     -- Wait for run to start using Balatro's Event Manager

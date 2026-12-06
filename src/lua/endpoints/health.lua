@@ -40,6 +40,7 @@ return {
         "profile_progress",
         "endless",
         "dismiss_unlock",
+        "joker_triggers",
       },
     })
   end,
