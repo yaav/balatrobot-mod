@@ -41,6 +41,7 @@ return {
         "endless",
         "dismiss_unlock",
         "joker_triggers",
+        "sort_hand",
       },
     })
   end,

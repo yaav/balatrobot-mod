@@ -919,6 +919,9 @@ function gamestate.get_gamestate(opts)
       if type(G.GAME.last_tarot_planet) == "string" and G.GAME.last_tarot_planet ~= "" then
         state_data.last_tarot_planet = G.GAME.last_tarot_planet
       end
+      if G.hand and G.hand.config and type(G.hand.config.sort) == "string" then
+        state_data.hand_sort = G.hand.config.sort
+      end
       local usage_total = G.GAME.consumeable_usage_total
       if type(usage_total) == "table" then
         state_data.consumable_usage = {
